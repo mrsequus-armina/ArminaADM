@@ -1,11 +1,12 @@
 -- ArminaHouseCloner.lua
--- Key: 292009 (never shown)
--- Working tabs + Player list TP
+-- Key: 292009
+-- Deep interior scan + Quantity selector + Progress window (like EX)
 -- loadstring(game:HttpGet("YOUR_RAW_URL"))()
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 
 local player = Players.LocalPlayer
@@ -19,9 +20,9 @@ local viewport = camera.ViewportSize
 local isSmallScreen = viewport.X < 700 or viewport.Y < 500 or isMobile
 
 local CONFIG = {
-	GHOST_TRANSPARENCY = 0.62,
+	GHOST_TRANSPARENCY = 0.55,
 	GHOST_COLOR = Color3.fromRGB(140, 180, 255),
-	PREVIEW_RANGE = 120,
+	PREVIEW_RANGE = 140,
 	MAX_SAVES = 30,
 	TP_OFFSET = Vector3.new(0, 6, 0),
 	ACCENT = Color3.fromRGB(120, 110, 255),
@@ -31,17 +32,7 @@ local CONFIG = {
 	TEXT_DIM = Color3.fromRGB(140, 145, 170),
 	DEFAULT_WIDTH  = isSmallScreen and 260 or 340,
 	DEFAULT_HEIGHT = isSmallScreen and 420 or 540,
-	MIN_SIZE = isSmallScreen and Vector2.new(240, 360) or Vector2.new(300, 460),
-	MAX_SIZE = isSmallScreen and Vector2.new(300, 500) or Vector2.new(520, 720),
 	CARD_HEIGHT = isSmallScreen and 44 or 54,
-	TOP_HEIGHT = isSmallScreen and 38 or 46,
-	TAB_HEIGHT = isSmallScreen and 26 or 30,
-	SEARCH_HEIGHT = isSmallScreen and 28 or 32,
-	BOTTOM_HEIGHT = isSmallScreen and 36 or 42,
-	FONT_TITLE = isSmallScreen and 12 or 13,
-	FONT_SUB = isSmallScreen and 10 or 11,
-	FONT_LOGO = isSmallScreen and 16 or 19,
-	ARROW_SIZE = isSmallScreen and 26 or 28,
 	PADDING = isSmallScreen and 10 or 14,
 }
 
@@ -52,13 +43,13 @@ local state = {
 	savedHouses = {},
 	uploadedHouses = {},
 	selectedHouse = nil,
+	selectedData = nil,
 	isPlacing = false,
 	totalSessionValue = 0,
 	isDragging = false,
-	isResizing = false,
 	dragStart = nil,
-	sizeStart = nil,
 	currentTab = "Houses",
+	isBuilding = false,
 }
 
 local screenGui = Instance.new("ScreenGui")
@@ -71,14 +62,11 @@ screenGui.Parent = player:WaitForChild("PlayerGui")
 -- ===================== KEY UI =====================
 local keyFrame = Instance.new("Frame")
 keyFrame.Size = UDim2.new(0, isSmallScreen and 250 or 300, 0, isSmallScreen and 170 or 195)
-keyFrame.Position = UDim2.new(0.5, isSmallScreen and -125 or -150, 0.5, isSmallScreen and -85 or -97)
+keyFrame.Position = UDim2.new(0.5, -(isSmallScreen and 125 or 150), 0.5, -(isSmallScreen and 85 or 97))
 keyFrame.BackgroundColor3 = CONFIG.BG
-keyFrame.BorderSizePixel = 0
 keyFrame.Parent = screenGui
 Instance.new("UICorner", keyFrame).CornerRadius = UDim.new(0, 12)
-local ks = Instance.new("UIStroke", keyFrame)
-ks.Color = Color3.fromRGB(40, 40, 60)
-ks.Thickness = 1
+Instance.new("UIStroke", keyFrame).Color = Color3.fromRGB(40, 40, 60)
 
 local keyLogo = Instance.new("TextLabel")
 keyLogo.Size = UDim2.new(1, 0, 0, 28)
@@ -113,11 +101,9 @@ keyBox.Position = UDim2.new(0, 8, 0, 0)
 keyBox.BackgroundTransparency = 1
 keyBox.PlaceholderText = "Key"
 keyBox.PlaceholderColor3 = CONFIG.TEXT_DIM
-keyBox.Text = ""
 keyBox.TextColor3 = CONFIG.TEXT
 keyBox.Font = Enum.Font.Gotham
 keyBox.TextSize = 13
-keyBox.TextXAlignment = Enum.TextXAlignment.Left
 keyBox.Parent = keyBoxHolder
 
 local keyStatus = Instance.new("TextLabel")
@@ -135,7 +121,7 @@ submitBtn.Size = UDim2.new(1, -24, 0, 32)
 submitBtn.Position = UDim2.new(0, 12, 0, 118)
 submitBtn.BackgroundColor3 = CONFIG.ACCENT
 submitBtn.Text = "Unlock"
-submitBtn.TextColor3 = Color3.new(1, 1, 1)
+submitBtn.TextColor3 = Color3.new(1,1,1)
 submitBtn.Font = Enum.Font.GothamMedium
 submitBtn.TextSize = 13
 submitBtn.Parent = keyFrame
@@ -143,22 +129,17 @@ Instance.new("UICorner", submitBtn).CornerRadius = UDim.new(0, 8)
 
 -- ===================== MAIN UI =====================
 local main = Instance.new("Frame")
-main.Name = "Main"
 main.Size = UDim2.new(0, CONFIG.DEFAULT_WIDTH, 0, CONFIG.DEFAULT_HEIGHT)
 main.Position = isSmallScreen and UDim2.new(0.5, -CONFIG.DEFAULT_WIDTH/2, 0.5, -CONFIG.DEFAULT_HEIGHT/2) or UDim2.new(0, 14, 0.5, -CONFIG.DEFAULT_HEIGHT/2)
 main.BackgroundColor3 = CONFIG.BG
-main.BorderSizePixel = 0
 main.Visible = false
 main.Active = true
 main.Parent = screenGui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
-local ms = Instance.new("UIStroke", main)
-ms.Color = Color3.fromRGB(40, 40, 60)
-ms.Thickness = 1
+Instance.new("UIStroke", main).Color = Color3.fromRGB(40, 40, 60)
 
--- Top
 local topBar = Instance.new("Frame")
-topBar.Size = UDim2.new(1, 0, 0, CONFIG.TOP_HEIGHT)
+topBar.Size = UDim2.new(1, 0, 0, isSmallScreen and 38 or 46)
 topBar.BackgroundTransparency = 1
 topBar.Parent = main
 
@@ -169,7 +150,7 @@ logo.BackgroundTransparency = 1
 logo.Text = "Armina"
 logo.TextColor3 = CONFIG.TEXT
 logo.Font = Enum.Font.GothamBold
-logo.TextSize = CONFIG.FONT_LOGO
+logo.TextSize = isSmallScreen and 16 or 19
 logo.TextXAlignment = Enum.TextXAlignment.Left
 logo.Parent = topBar
 
@@ -183,19 +164,19 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 15
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+closeBtn.MouseButton1Click:Connect(function() main.Visible = false end)
 
 -- Tabs
 local tabBar = Instance.new("Frame")
-tabBar.Size = UDim2.new(1, -CONFIG.PADDING*2, 0, CONFIG.TAB_HEIGHT)
-tabBar.Position = UDim2.new(0, CONFIG.PADDING, 0, CONFIG.TOP_HEIGHT)
+tabBar.Size = UDim2.new(1, -CONFIG.PADDING*2, 0, isSmallScreen and 26 or 30)
+tabBar.Position = UDim2.new(0, CONFIG.PADDING, 0, isSmallScreen and 38 or 46)
 tabBar.BackgroundTransparency = 1
 tabBar.Parent = main
 
 local tabs = {"Houses", "Saved", "Upload", "Session"}
 local tabButtons = {}
+local contentFrames = {}
 local tabW = isSmallScreen and 54 or 68
-
-local contentFrames = {} -- will hold the different tab contents
 
 local function setActiveTab(name)
 	state.currentTab = name
@@ -211,7 +192,7 @@ end
 for i, name in ipairs(tabs) do
 	local btn = Instance.new("TextButton")
 	btn.Size = UDim2.new(0, tabW, 1, 0)
-	btn.Position = UDim2.new(0, (i-1)*(tabW + 5), 0, 0)
+	btn.Position = UDim2.new(0, (i-1)*(tabW+5), 0, 0)
 	btn.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
 	btn.BackgroundTransparency = name == "Houses" and 0 or 1
 	btn.Text = name
@@ -224,33 +205,12 @@ for i, name in ipairs(tabs) do
 	btn.MouseButton1Click:Connect(function() setActiveTab(name) end)
 end
 
--- Search (only on Houses)
-local searchFrame = Instance.new("Frame")
-searchFrame.Size = UDim2.new(1, -CONFIG.PADDING*2, 0, CONFIG.SEARCH_HEIGHT)
-searchFrame.Position = UDim2.new(0, CONFIG.PADDING, 0, CONFIG.TOP_HEIGHT + CONFIG.TAB_HEIGHT + 5)
-searchFrame.BackgroundColor3 = Color3.fromRGB(28, 28, 40)
-searchFrame.Parent = main
-Instance.new("UICorner", searchFrame).CornerRadius = UDim.new(0, 7)
+-- Content
+local contentY = (isSmallScreen and 38 or 46) + (isSmallScreen and 26 or 30) + 8
+local contentHeight = isSmallScreen and 250 or 310
 
-local searchBox = Instance.new("TextBox")
-searchBox.Size = UDim2.new(1, -12, 1, 0)
-searchBox.Position = UDim2.new(0, 8, 0, 0)
-searchBox.BackgroundTransparency = 1
-searchBox.PlaceholderText = "Search..."
-searchBox.PlaceholderColor3 = CONFIG.TEXT_DIM
-searchBox.TextColor3 = CONFIG.TEXT
-searchBox.Font = Enum.Font.Gotham
-searchBox.TextSize = isSmallScreen and 11 or 12
-searchBox.TextXAlignment = Enum.TextXAlignment.Left
-searchBox.Parent = searchFrame
-
--- Content area
-local contentY = CONFIG.TOP_HEIGHT + CONFIG.TAB_HEIGHT + CONFIG.SEARCH_HEIGHT + 12
-local contentHeight = isSmallScreen and 235 or 300
-
-local function createContentFrame(name)
+local function createContent(name)
 	local f = Instance.new("ScrollingFrame")
-	f.Name = name
 	f.Size = UDim2.new(1, -CONFIG.PADDING*2, 0, contentHeight)
 	f.Position = UDim2.new(0, CONFIG.PADDING, 0, contentY)
 	f.BackgroundTransparency = 1
@@ -258,18 +218,17 @@ local function createContentFrame(name)
 	f.ScrollBarThickness = 3
 	f.ScrollBarImageColor3 = CONFIG.ACCENT
 	f.CanvasSize = UDim2.new(0, 0, 0, 10)
-	f.Visible = (name == "Houses")
+	f.Visible = name == "Houses"
 	f.Parent = main
 	contentFrames[name] = f
 	return f
 end
 
-local housesContent  = createContentFrame("Houses")
-local savedContent   = createContentFrame("Saved")
-local uploadContent  = createContentFrame("Upload")
-local sessionContent = createContentFrame("Session")
+local housesContent = createContent("Houses")
+local savedContent = createContent("Saved")
+local uploadContent = createContent("Upload")
+local sessionContent = createContent("Session")
 
--- Helper to make a card
 local function makeCard(parent, title, subtitle, y, accent, callback)
 	local card = Instance.new("Frame")
 	card.Size = UDim2.new(1, 0, 0, CONFIG.CARD_HEIGHT)
@@ -277,9 +236,7 @@ local function makeCard(parent, title, subtitle, y, accent, callback)
 	card.BackgroundColor3 = CONFIG.CARD
 	card.Parent = parent
 	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 9)
-	local s = Instance.new("UIStroke", card)
-	s.Color = Color3.fromRGB(35, 35, 55)
-	s.Thickness = 1
+	Instance.new("UIStroke", card).Color = Color3.fromRGB(35, 35, 55)
 
 	local titleL = Instance.new("TextLabel")
 	titleL.Size = UDim2.new(1, -40, 0, 15)
@@ -288,7 +245,7 @@ local function makeCard(parent, title, subtitle, y, accent, callback)
 	titleL.Text = title
 	titleL.TextColor3 = CONFIG.TEXT
 	titleL.Font = Enum.Font.GothamMedium
-	titleL.TextSize = CONFIG.FONT_TITLE
+	titleL.TextSize = isSmallScreen and 12 or 13
 	titleL.TextXAlignment = Enum.TextXAlignment.Left
 	titleL.Parent = card
 
@@ -299,315 +256,265 @@ local function makeCard(parent, title, subtitle, y, accent, callback)
 	subL.Text = subtitle
 	subL.TextColor3 = CONFIG.TEXT_DIM
 	subL.Font = Enum.Font.Gotham
-	subL.TextSize = CONFIG.FONT_SUB
+	subL.TextSize = isSmallScreen and 10 or 11
 	subL.TextXAlignment = Enum.TextXAlignment.Left
 	subL.Parent = card
 
 	local arrow = Instance.new("TextButton")
-	arrow.Size = UDim2.new(0, CONFIG.ARROW_SIZE, 0, CONFIG.ARROW_SIZE)
-	arrow.Position = UDim2.new(1, -(CONFIG.ARROW_SIZE + 7), 0.5, -CONFIG.ARROW_SIZE/2)
+	arrow.Size = UDim2.new(0, isSmallScreen and 26 or 28, 0, isSmallScreen and 26 or 28)
+	arrow.Position = UDim2.new(1, -(isSmallScreen and 33 or 35), 0.5, -(isSmallScreen and 13 or 14))
 	arrow.BackgroundColor3 = accent or CONFIG.ACCENT
 	arrow.Text = "→"
-	arrow.TextColor3 = Color3.new(1, 1, 1)
+	arrow.TextColor3 = Color3.new(1,1,1)
 	arrow.Font = Enum.Font.GothamBold
-	arrow.TextSize = isSmallScreen and 12 or 13
+	arrow.TextSize = 13
 	arrow.Parent = card
 	Instance.new("UICorner", arrow).CornerRadius = UDim.new(0, 6)
 
-	if callback then
-		arrow.MouseButton1Click:Connect(callback)
-	end
-	return card, arrow
+	if callback then arrow.MouseButton1Click:Connect(callback) end
+	return card
 end
 
--- ===== HOUSES TAB =====
 local gap = CONFIG.CARD_HEIGHT + 5
-makeCard(housesContent, "Scan House", "Lock house under crosshair", 0, Color3.fromRGB(100, 160, 255), function() scanHouse() end)
-makeCard(housesContent, "Preview Ghost", "Transparent free placement", gap, Color3.fromRGB(90, 140, 220), function() startPreview() end)
-makeCard(housesContent, "Place House", "Drop free copy", gap*2, Color3.fromRGB(70, 160, 110), function() placeHouse() end)
-makeCard(housesContent, "TP Into House", "Choose a player", gap*3, Color3.fromRGB(70, 130, 200), function() openPlayerList() end)
-housesContent.CanvasSize = UDim2.new(0, 0, 0, gap*4 + 10)
 
--- ===== SAVED TAB =====
-local savedList = Instance.new("Frame")
-savedList.Size = UDim2.new(1, 0, 0, 10)
-savedList.BackgroundTransparency = 1
-savedList.Parent = savedContent
-
-local function refreshSaved()
-	for _, c in ipairs(savedList:GetChildren()) do c:Destroy() end
-	if #state.savedHouses == 0 then
-		local empty = Instance.new("TextLabel")
-		empty.Size = UDim2.new(1, 0, 0, 30)
-		empty.BackgroundTransparency = 1
-		empty.Text = "No saved houses yet"
-		empty.TextColor3 = CONFIG.TEXT_DIM
-		empty.Font = Enum.Font.Gotham
-		empty.TextSize = 12
-		empty.Parent = savedList
-		savedContent.CanvasSize = UDim2.new(0, 0, 0, 40)
-		return
-	end
-	for i, entry in ipairs(state.savedHouses) do
-		local y = (i-1) * (CONFIG.CARD_HEIGHT + 5)
-		makeCard(savedList, entry.name, "Tap to preview", y, Color3.fromRGB(130, 100, 210), function()
-			state.selectedHouse = entry.source
-			setStatus("loaded saved · " .. entry.name)
-			setActiveTab("Houses")
-		end)
-	end
-	savedContent.CanvasSize = UDim2.new(0, 0, 0, #state.savedHouses * (CONFIG.CARD_HEIGHT + 5) + 10)
+-- ===================== DEEP SCAN =====================
+local function serializePart(part)
+	return {
+		ClassName = part.ClassName,
+		Name = part.Name,
+		Size = {part.Size.X, part.Size.Y, part.Size.Z},
+		CFrame = {part.CFrame:GetComponents()},
+		Color = {part.Color.R, part.Color.G, part.Color.B},
+		Material = part.Material.Name,
+		Transparency = part.Transparency,
+		Reflectance = part.Reflectance,
+		Anchored = true,
+		CanCollide = part.CanCollide,
+	}
 end
 
--- ===== UPLOAD TAB =====
-local uploadList = Instance.new("Frame")
-uploadList.Size = UDim2.new(1, 0, 0, 10)
-uploadList.BackgroundTransparency = 1
-uploadList.Parent = uploadContent
-
-local function refreshUpload()
-	for _, c in ipairs(uploadList:GetChildren()) do c:Destroy() end
-	if #state.uploadedHouses == 0 then
-		local empty = Instance.new("TextLabel")
-		empty.Size = UDim2.new(1, 0, 0, 30)
-		empty.BackgroundTransparency = 1
-		empty.Text = "No uploaded houses yet"
-		empty.TextColor3 = CONFIG.TEXT_DIM
-		empty.Font = Enum.Font.Gotham
-		empty.TextSize = 12
-		empty.Parent = uploadList
-		uploadContent.CanvasSize = UDim2.new(0, 0, 0, 40)
-		return
-	end
-	for i, entry in ipairs(state.uploadedHouses) do
-		local y = (i-1) * (CONFIG.CARD_HEIGHT + 5)
-		makeCard(uploadList, entry.name, "by " .. (entry.uploader or "?"), y, Color3.fromRGB(200, 130, 60), function()
-			state.selectedHouse = entry.source
-			setStatus("loaded upload · " .. entry.name)
-			setActiveTab("Houses")
-		end)
-	end
-	uploadContent.CanvasSize = UDim2.new(0, 0, 0, #state.uploadedHouses * (CONFIG.CARD_HEIGHT + 5) + 10)
-end
-
--- ===== SESSION TAB =====
-local sessionList = Instance.new("Frame")
-sessionList.Size = UDim2.new(1, 0, 0, 10)
-sessionList.BackgroundTransparency = 1
-sessionList.Parent = sessionContent
-
-local function refreshSession()
-	for _, c in ipairs(sessionList:GetChildren()) do c:Destroy() end
-	if #state.sessionBuilds == 0 then
-		local empty = Instance.new("TextLabel")
-		empty.Size = UDim2.new(1, 0, 0, 30)
-		empty.BackgroundTransparency = 1
-		empty.Text = "No houses placed this session"
-		empty.TextColor3 = CONFIG.TEXT_DIM
-		empty.Font = Enum.Font.Gotham
-		empty.TextSize = 12
-		empty.Parent = sessionList
-		sessionContent.CanvasSize = UDim2.new(0, 0, 0, 40)
-		return
-	end
-	for i, entry in ipairs(state.sessionBuilds) do
-		local y = (i-1) * (CONFIG.CARD_HEIGHT + 5)
-		makeCard(sessionList, entry.name or "House", entry.value .. " bucks", y, Color3.fromRGB(160, 55, 70), function()
-			if entry.model and entry.model.Parent then
-				entry.model:Destroy()
-			end
-			table.remove(state.sessionBuilds, i)
-			state.totalSessionValue = math.max(0, state.totalSessionValue - entry.value)
-			updateValue()
-			refreshSession()
-			setStatus("removed from session")
-		end)
-	end
-	sessionContent.CanvasSize = UDim2.new(0, 0, 0, #state.sessionBuilds * (CONFIG.CARD_HEIGHT + 5) + 10)
-end
-
--- Bottom buttons
-local bottom = Instance.new("Frame")
-bottom.Size = UDim2.new(1, -CONFIG.PADDING*2, 0, CONFIG.BOTTOM_HEIGHT)
-bottom.Position = UDim2.new(0, CONFIG.PADDING, 1, -(CONFIG.BOTTOM_HEIGHT + 20))
-bottom.BackgroundTransparency = 1
-bottom.Parent = main
-
-local refundBtn = Instance.new("TextButton")
-refundBtn.Size = UDim2.new(0.48, -3, 1, 0)
-refundBtn.BackgroundColor3 = Color3.fromRGB(160, 55, 70)
-refundBtn.Text = "Refund"
-refundBtn.TextColor3 = CONFIG.TEXT
-refundBtn.Font = Enum.Font.GothamMedium
-refundBtn.TextSize = isSmallScreen and 11 or 12
-refundBtn.Parent = bottom
-Instance.new("UICorner", refundBtn).CornerRadius = UDim.new(0, 7)
-
-local clearBtn = Instance.new("TextButton")
-clearBtn.Size = UDim2.new(0.48, -3, 1, 0)
-clearBtn.Position = UDim2.new(0.52, 0, 0, 0)
-clearBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
-clearBtn.Text = "Clear"
-clearBtn.TextColor3 = CONFIG.TEXT_DIM
-clearBtn.Font = Enum.Font.GothamMedium
-clearBtn.TextSize = isSmallScreen and 11 or 12
-clearBtn.Parent = bottom
-Instance.new("UICorner", clearBtn).CornerRadius = UDim.new(0, 7)
-
--- Status
-local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -CONFIG.PADDING*2, 0, 13)
-statusLabel.Position = UDim2.new(0, CONFIG.PADDING, 1, -15)
-statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "ready"
-statusLabel.TextColor3 = CONFIG.TEXT_DIM
-statusLabel.Font = Enum.Font.Gotham
-statusLabel.TextSize = isSmallScreen and 10 or 11
-statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-statusLabel.Parent = main
-
-local valueLabel = Instance.new("TextLabel")
-valueLabel.Size = UDim2.new(0, 70, 0, 13)
-valueLabel.Position = UDim2.new(1, -80, 1, -15)
-valueLabel.BackgroundTransparency = 1
-valueLabel.Text = "0 bucks"
-valueLabel.TextColor3 = Color3.fromRGB(130, 200, 150)
-valueLabel.Font = Enum.Font.GothamMedium
-valueLabel.TextSize = isSmallScreen and 10 or 11
-valueLabel.TextXAlignment = Enum.TextXAlignment.Right
-valueLabel.Parent = main
-
--- Resize handle
-local resizeHandle = Instance.new("Frame")
-resizeHandle.Size = UDim2.new(0, 14, 0, 14)
-resizeHandle.Position = UDim2.new(1, -14, 1, -14)
-resizeHandle.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
-resizeHandle.Visible = not isMobile
-resizeHandle.Parent = main
-Instance.new("UICorner", resizeHandle).CornerRadius = UDim.new(0, 4)
-
--- ===================== PLAYER LIST (for TP) =====================
-local playerListFrame = Instance.new("Frame")
-playerListFrame.Size = UDim2.new(0, isSmallScreen and 220 or 260, 0, isSmallScreen and 280 or 340)
-playerListFrame.Position = UDim2.new(0.5, isSmallScreen and -110 or -130, 0.5, isSmallScreen and -140 or -170)
-playerListFrame.BackgroundColor3 = CONFIG.BG
-playerListFrame.Visible = false
-playerListFrame.Parent = screenGui
-Instance.new("UICorner", playerListFrame).CornerRadius = UDim.new(0, 12)
-local pls = Instance.new("UIStroke", playerListFrame)
-pls.Color = Color3.fromRGB(40, 40, 60)
-pls.Thickness = 1
-
-local plTitle = Instance.new("TextLabel")
-plTitle.Size = UDim2.new(1, 0, 0, 32)
-plTitle.BackgroundTransparency = 1
-plTitle.Text = "Select Player"
-plTitle.TextColor3 = CONFIG.TEXT
-plTitle.Font = Enum.Font.GothamBold
-plTitle.TextSize = 14
-plTitle.Parent = playerListFrame
-
-local plClose = Instance.new("TextButton")
-plClose.Size = UDim2.new(0, 26, 0, 26)
-plClose.Position = UDim2.new(1, -32, 0, 4)
-plClose.BackgroundColor3 = Color3.fromRGB(32, 32, 46)
-plClose.Text = "×"
-plClose.TextColor3 = CONFIG.TEXT_DIM
-plClose.Font = Enum.Font.GothamBold
-plClose.TextSize = 14
-plClose.Parent = playerListFrame
-Instance.new("UICorner", plClose).CornerRadius = UDim.new(0, 6)
-plClose.MouseButton1Click:Connect(function() playerListFrame.Visible = false end)
-
-local plScroll = Instance.new("ScrollingFrame")
-plScroll.Size = UDim2.new(1, -16, 1, -42)
-plScroll.Position = UDim2.new(0, 8, 0, 36)
-plScroll.BackgroundTransparency = 1
-plScroll.BorderSizePixel = 0
-plScroll.ScrollBarThickness = 3
-plScroll.ScrollBarImageColor3 = CONFIG.ACCENT
-plScroll.Parent = playerListFrame
-
-local function openPlayerList()
-	for _, c in ipairs(plScroll:GetChildren()) do c:Destroy() end
-	local y = 0
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= player then
-			local btn = Instance.new("TextButton")
-			btn.Size = UDim2.new(1, 0, 0, 34)
-			btn.Position = UDim2.new(0, 0, 0, y)
-			btn.BackgroundColor3 = CONFIG.CARD
-			btn.Text = "  " .. plr.Name
-			btn.TextColor3 = CONFIG.TEXT
-			btn.Font = Enum.Font.Gotham
-			btn.TextSize = 13
-			btn.TextXAlignment = Enum.TextXAlignment.Left
-			btn.Parent = plScroll
-			Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
-
-			btn.MouseButton1Click:Connect(function()
-				playerListFrame.Visible = false
-				tpToPlayer(plr)
-			end)
-			y = y + 38
+local function serializeModel(model)
+	local data = {Name = model.Name, ClassName = "Model", Children = {}}
+	for _, child in ipairs(model:GetChildren()) do
+		if child:IsA("BasePart") then
+			table.insert(data.Children, serializePart(child))
+		elseif child:IsA("Model") or child:IsA("Folder") then
+			table.insert(data.Children, serializeModel(child))
 		end
 	end
-	if y == 0 then
-		local empty = Instance.new("TextLabel")
-		empty.Size = UDim2.new(1, 0, 0, 30)
-		empty.BackgroundTransparency = 1
-		empty.Text = "No other players"
-		empty.TextColor3 = CONFIG.TEXT_DIM
-		empty.Font = Enum.Font.Gotham
-		empty.TextSize = 12
-		empty.Parent = plScroll
-	end
-	plScroll.CanvasSize = UDim2.new(0, 0, 0, y + 10)
-	playerListFrame.Visible = true
+	return data
 end
 
--- ===================== CORE LOGIC =====================
-local function setStatus(msg) statusLabel.Text = msg end
-local function updateValue() valueLabel.Text = string.format("%d bucks", state.totalSessionValue) end
-
-local function deepClone(model)
-	local clone = model:Clone()
-	for _, d in ipairs(clone:GetDescendants()) do
-		if d:IsA("BasePart") then d.Anchored = true d.CanCollide = true end
+local function buildFromData(data, parent)
+	if data.ClassName == "Model" or data.ClassName == "Folder" then
+		local model = Instance.new(data.ClassName == "Folder" and "Folder" or "Model")
+		model.Name = data.Name
+		model.Parent = parent
+		for _, childData in ipairs(data.Children or {}) do
+			buildFromData(childData, model)
+		end
+		return model
+	elseif data.ClassName == "Part" or data.ClassName == "MeshPart" or data.ClassName == "WedgePart" then
+		local part = Instance.new(data.ClassName)
+		part.Name = data.Name
+		part.Size = Vector3.new(unpack(data.Size))
+		part.CFrame = CFrame.new(unpack(data.CFrame))
+		part.Color = Color3.new(unpack(data.Color))
+		part.Material = Enum.Material[data.Material] or Enum.Material.Plastic
+		part.Transparency = data.Transparency or 0
+		part.Reflectance = data.Reflectance or 0
+		part.Anchored = true
+		part.CanCollide = data.CanCollide
+		part.Parent = parent
+		return part
 	end
-	return clone
 end
 
-local function makeGhost(model)
-	local ghost = deepClone(model)
+local function deepCloneFromData(data)
+	return buildFromData(data, nil)
+end
+
+local function makeGhostFromData(data)
+	local ghost = deepCloneFromData(data)
 	ghost.Name = "ArminaGhost"
 	for _, d in ipairs(ghost:GetDescendants()) do
 		if d:IsA("BasePart") then
-			d.Transparency = CONFIG.GHOST_TRANSPARENCY
+			d.Transparency = math.clamp((d.Transparency or 0) + CONFIG.GHOST_TRANSPARENCY, 0, 0.85)
 			d.Color = CONFIG.GHOST_COLOR
 			d.Material = Enum.Material.ForceField
 			d.CanCollide = false
-			d.Anchored = true
 			d.CastShadow = false
-		elseif d:IsA("Decal") or d:IsA("Texture") then
-			d.Transparency = CONFIG.GHOST_TRANSPARENCY
-		elseif d:IsA("Light") or d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("BaseScript") or d:IsA("ModuleScript") then
-			d:Destroy()
 		end
 	end
 	return ghost
 end
 
-local function getPrimary(model)
-	if model.PrimaryPart then return model.PrimaryPart end
-	local p = model:FindFirstChildWhichIsA("BasePart", true)
-	if p then model.PrimaryPart = p end
-	return p
+-- ===================== QUANTITY + PROGRESS UI =====================
+local quantityFrame = Instance.new("Frame")
+quantityFrame.Size = UDim2.new(0, isSmallScreen and 240 or 280, 0, 180)
+quantityFrame.Position = UDim2.new(0.5, -(isSmallScreen and 120 or 140), 0.5, -90)
+quantityFrame.BackgroundColor3 = CONFIG.BG
+quantityFrame.Visible = false
+quantityFrame.Parent = screenGui
+Instance.new("UICorner", quantityFrame).CornerRadius = UDim.new(0, 12)
+Instance.new("UIStroke", quantityFrame).Color = Color3.fromRGB(40, 40, 60)
+
+local qTitle = Instance.new("TextLabel")
+qTitle.Size = UDim2.new(1, 0, 0, 30)
+qTitle.BackgroundTransparency = 1
+qTitle.Text = "How many houses?"
+qTitle.TextColor3 = CONFIG.TEXT
+qTitle.Font = Enum.Font.GothamBold
+qTitle.TextSize = 15
+qTitle.Parent = quantityFrame
+
+local qSub = Instance.new("TextLabel")
+qSub.Size = UDim2.new(1, 0, 0, 18)
+qSub.Position = UDim2.new(0, 0, 0, 28)
+qSub.BackgroundTransparency = 1
+qSub.Text = "Full interior will be placed"
+qSub.TextColor3 = CONFIG.TEXT_DIM
+qSub.Font = Enum.Font.Gotham
+qSub.TextSize = 11
+qSub.Parent = quantityFrame
+
+local amountLabel = Instance.new("TextLabel")
+amountLabel.Size = UDim2.new(1, 0, 0, 30)
+amountLabel.Position = UDim2.new(0, 0, 0, 55)
+amountLabel.BackgroundTransparency = 1
+amountLabel.Text = "1"
+amountLabel.TextColor3 = CONFIG.TEXT
+amountLabel.Font = Enum.Font.GothamBold
+amountLabel.TextSize = 22
+amountLabel.Parent = quantityFrame
+
+local slider = Instance.new("TextButton") -- simple buttons for mobile reliability
+slider.Size = UDim2.new(0.7, 0, 0, 6)
+slider.Position = UDim2.new(0.15, 0, 0, 95)
+slider.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+slider.Text = ""
+slider.Parent = quantityFrame
+Instance.new("UICorner", slider).CornerRadius = UDim.new(1, 0)
+
+local sliderFill = Instance.new("Frame")
+sliderFill.Size = UDim2.new(0.2, 0, 1, 0)
+sliderFill.BackgroundColor3 = CONFIG.ACCENT
+sliderFill.Parent = slider
+Instance.new("UICorner", sliderFill).CornerRadius = UDim.new(1, 0)
+
+local currentAmount = 1
+local function updateAmount(n)
+	currentAmount = math.clamp(n, 1, 5)
+	amountLabel.Text = tostring(currentAmount)
+	sliderFill.Size = UDim2.new(currentAmount / 5, 0, 1, 0)
 end
 
-local function positionModel(model, cf)
-	local p = getPrimary(model)
-	if p then model:SetPrimaryPartCFrame(cf) else model:PivotTo(cf) end
+-- quick amount buttons
+for i = 1, 5 do
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0, 32, 0, 22)
+	b.Position = UDim2.new(0, 20 + (i-1)*40, 0, 110)
+	b.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+	b.Text = tostring(i)
+	b.TextColor3 = CONFIG.TEXT
+	b.Font = Enum.Font.Gotham
+	b.TextSize = 12
+	b.Parent = quantityFrame
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+	b.MouseButton1Click:Connect(function() updateAmount(i) end)
+end
+
+local cancelQ = Instance.new("TextButton")
+cancelQ.Size = UDim2.new(0.4, -8, 0, 32)
+cancelQ.Position = UDim2.new(0.05, 0, 1, -42)
+cancelQ.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+cancelQ.Text = "Cancel"
+cancelQ.TextColor3 = CONFIG.TEXT
+cancelQ.Font = Enum.Font.GothamMedium
+cancelQ.TextSize = 13
+cancelQ.Parent = quantityFrame
+Instance.new("UICorner", cancelQ).CornerRadius = UDim.new(0, 8)
+cancelQ.MouseButton1Click:Connect(function() quantityFrame.Visible = false end)
+
+local confirmQ = Instance.new("TextButton")
+confirmQ.Size = UDim2.new(0.4, -8, 0, 32)
+confirmQ.Position = UDim2.new(0.55, 0, 1, -42)
+confirmQ.BackgroundColor3 = CONFIG.ACCENT
+confirmQ.Text = "Build"
+confirmQ.TextColor3 = Color3.new(1,1,1)
+confirmQ.Font = Enum.Font.GothamMedium
+confirmQ.TextSize = 13
+confirmQ.Parent = quantityFrame
+Instance.new("UICorner", confirmQ).CornerRadius = UDim.new(0, 8)
+
+-- Progress Window
+local progressFrame = Instance.new("Frame")
+progressFrame.Size = UDim2.new(0, isSmallScreen and 220 or 260, 0, 160)
+progressFrame.Position = UDim2.new(0.5, -(isSmallScreen and 110 or 130), 0.15, 0)
+progressFrame.BackgroundColor3 = CONFIG.BG
+progressFrame.Visible = false
+progressFrame.Parent = screenGui
+Instance.new("UICorner", progressFrame).CornerRadius = UDim.new(0, 12)
+Instance.new("UIStroke", progressFrame).Color = Color3.fromRGB(40, 40, 60)
+
+local pTitle = Instance.new("TextLabel")
+pTitle.Size = UDim2.new(1, 0, 0, 26)
+pTitle.BackgroundTransparency = 1
+pTitle.Text = "Building..."
+pTitle.TextColor3 = CONFIG.TEXT
+pTitle.Font = Enum.Font.GothamBold
+pTitle.TextSize = 14
+pTitle.Parent = progressFrame
+
+local pStatus = Instance.new("TextLabel")
+pStatus.Size = UDim2.new(1, -16, 0, 18)
+pStatus.Position = UDim2.new(0, 8, 0, 30)
+pStatus.BackgroundTransparency = 1
+pStatus.Text = "Preparing"
+pStatus.TextColor3 = CONFIG.TEXT_DIM
+pStatus.Font = Enum.Font.Gotham
+pStatus.TextSize = 12
+pStatus.TextXAlignment = Enum.TextXAlignment.Left
+pStatus.Parent = progressFrame
+
+local pBarBG = Instance.new("Frame")
+pBarBG.Size = UDim2.new(1, -16, 0, 8)
+pBarBG.Position = UDim2.new(0, 8, 0, 55)
+pBarBG.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+pBarBG.Parent = progressFrame
+Instance.new("UICorner", pBarBG).CornerRadius = UDim.new(1, 0)
+
+local pBar = Instance.new("Frame")
+pBar.Size = UDim2.new(0, 0, 1, 0)
+pBar.BackgroundColor3 = CONFIG.ACCENT
+pBar.Parent = pBarBG
+Instance.new("UICorner", pBar).CornerRadius = UDim.new(1, 0)
+
+local pCounter = Instance.new("TextLabel")
+pCounter.Size = UDim2.new(1, -16, 0, 16)
+pCounter.Position = UDim2.new(0, 8, 0, 70)
+pCounter.BackgroundTransparency = 1
+pCounter.Text = "0 / 0"
+pCounter.TextColor3 = CONFIG.TEXT_DIM
+pCounter.Font = Enum.Font.Gotham
+pCounter.TextSize = 11
+pCounter.TextXAlignment = Enum.TextXAlignment.Left
+pCounter.Parent = progressFrame
+
+local pHouse = Instance.new("TextLabel")
+pHouse.Size = UDim2.new(1, -16, 0, 16)
+pHouse.Position = UDim2.new(0, 8, 0, 90)
+pHouse.BackgroundTransparency = 1
+pHouse.Text = "House 1/1"
+pHouse.TextColor3 = CONFIG.TEXT
+pHouse.Font = Enum.Font.GothamMedium
+pHouse.TextSize = 12
+pHouse.TextXAlignment = Enum.TextXAlignment.Left
+pHouse.Parent = progressFrame
+
+-- ===================== CORE FUNCTIONS =====================
+local function setStatus(msg)
+	-- status label will be created below
 end
 
 local function findHouseUnderMouse()
@@ -616,36 +523,31 @@ local function findHouseUnderMouse()
 	local hit = workspace:FindPartOnRayWithIgnoreList(ray, {player.Character})
 	if not hit then return nil end
 	local model = hit:FindFirstAncestorOfClass("Model")
-	if model and (model.Name:lower():find("house") or model.Name:lower():find("home") or model:GetAttribute("IsHouse") or #model:GetDescendants() > 20) then
-		return model
-	end
+	if model and #model:GetDescendants() > 12 then return model end
 	return nil
 end
 
 local function findNearestHouse(origin)
 	local best, bestDist = nil, CONFIG.PREVIEW_RANGE
 	for _, obj in ipairs(workspace:GetDescendants()) do
-		if obj:IsA("Model") and (obj.Name:lower():find("house") or obj.Name:lower():find("home") or obj:GetAttribute("IsHouse")) then
-			local p = getPrimary(obj)
+		if obj:IsA("Model") and #obj:GetDescendants() > 12 then
+			local p = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
 			if p then
-				local dist = (p.Position - origin).Magnitude
-				if dist < bestDist then bestDist = dist best = obj end
+				local d = (p.Position - origin).Magnitude
+				if d < bestDist then bestDist = d best = obj end
 			end
 		end
 	end
 	return best
 end
 
-local function flashHighlight(model)
-	if not model then return end
-	local highlight = Instance.new("Highlight")
-	highlight.Adornee = model
-	highlight.FillColor = CONFIG.ACCENT
-	highlight.OutlineColor = Color3.fromRGB(180, 170, 255)
-	highlight.FillTransparency = 0.7
-	highlight.OutlineTransparency = 0.2
-	highlight.Parent = model
-	task.delay(1.3, function() if highlight then highlight:Destroy() end end)
+function scanHouse()
+	local house = findHouseUnderMouse() or findNearestHouse(player.Character and player.Character:GetPivot().Position or Vector3.zero)
+	if not house then setStatus("no house found") return end
+	state.selectedHouse = house
+	state.selectedData = serializeModel(house)
+	local count = #house:GetDescendants()
+	setStatus("scanned · " .. count .. " objects")
 end
 
 function clearGhost()
@@ -655,192 +557,213 @@ function clearGhost()
 	setStatus("ghost cleared")
 end
 
-function scanHouse()
-	local house = findHouseUnderMouse() or findNearestHouse(player.Character and player.Character:GetPivot().Position or Vector3.zero)
-	if not house then setStatus("no house found") return end
-	state.selectedHouse = house
-	flashHighlight(house)
-	setStatus("scanned · " .. house.Name)
-end
-
 function startPreview()
-	if not state.selectedHouse then setStatus("scan first") return end
+	if not state.selectedData then setStatus("scan first") return end
 	clearGhost()
-	state.ghost = makeGhost(state.selectedHouse)
+	state.ghost = makeGhostFromData(state.selectedData)
 	state.ghost.Parent = workspace
 	state.isPlacing = true
 	state.ghostConnection = RunService.RenderStepped:Connect(function()
-		if not state.ghost or not state.ghost.Parent then return end
+		if not state.ghost then return end
 		local hit = mouse.Hit
 		if hit then
 			local ray = Ray.new(hit.Position + Vector3.new(0, 50, 0), Vector3.new(0, -100, 0))
 			local gHit, gPos = workspace:FindPartOnRayWithIgnoreList(ray, {state.ghost, player.Character})
-			local look = camera.CFrame.LookVector
-			local yaw = math.atan2(look.X, look.Z) + math.pi
-			positionModel(state.ghost, CFrame.new(gHit and gPos or hit.Position) * CFrame.Angles(0, yaw, 0))
+			local yaw = math.atan2(camera.CFrame.LookVector.X, camera.CFrame.LookVector.Z) + math.pi
+			local cf = CFrame.new(gHit and gPos or hit.Position) * CFrame.Angles(0, yaw, 0)
+			if state.ghost.PrimaryPart then
+				state.ghost:SetPrimaryPartCFrame(cf)
+			else
+				state.ghost:PivotTo(cf)
+			end
 		end
 	end)
 	setStatus("ghost live")
 end
 
-function placeHouse()
-	if not state.ghost or not state.selectedHouse then setStatus("preview first") return end
-	local placed = deepClone(state.selectedHouse)
-	local p = getPrimary(state.ghost)
-	if p then positionModel(placed, p.CFrame) end
-	placed.Parent = workspace
-	placed.Name = "Armina_" .. HttpService:GenerateGUID(false):sub(1, 6)
-	local value = math.random(80, 400)
-	table.insert(state.sessionBuilds, {model = placed, value = value, name = placed.Name})
+-- Build one house with progress
+local function buildOneHouse(index, total, baseCF)
+	local data = state.selectedData
+	if not data then return end
+
+	pHouse.Text = "House " .. index .. "/" .. total
+	pStatus.Text = "Clearing default..."
+	pBar.Size = UDim2.new(0.1, 0, 1, 0)
+	task.wait(0.3)
+
+	pStatus.Text = "Applying structure..."
+	pBar.Size = UDim2.new(0.25, 0, 1, 0)
+	task.wait(0.25)
+
+	local model = deepCloneFromData(data)
+	if baseCF then
+		if model.PrimaryPart then
+			model:SetPrimaryPartCFrame(baseCF)
+		else
+			model:PivotTo(baseCF)
+		end
+	end
+	model.Parent = workspace
+	model.Name = "Armina_" .. HttpService:GenerateGUID(false):sub(1,6)
+
+	local parts = {}
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Transparency = 1 -- start invisible
+			table.insert(parts, d)
+		end
+	end
+
+	pStatus.Text = "Placing furniture..."
+	local totalParts = #parts
+	for i, part in ipairs(parts) do
+		part.Transparency = 0
+		pCounter.Text = i .. " / " .. totalParts
+		pBar.Size = UDim2.new(0.25 + (i / totalParts) * 0.65, 0, 1, 0)
+		if i % 8 == 0 then task.wait() end -- yield so it doesn't freeze
+	end
+
+	pStatus.Text = "Finishing..."
+	pBar.Size = UDim2.new(1, 0, 1, 0)
+	task.wait(0.3)
+
+	local value = math.random(100, 450)
+	table.insert(state.sessionBuilds, {model = model, value = value, name = model.Name})
 	state.totalSessionValue += value
-	updateValue()
+end
+
+confirmQ.MouseButton1Click:Connect(function()
+	quantityFrame.Visible = false
+	if not state.selectedData then return end
+	if state.isBuilding then return end
+	state.isBuilding = true
 	clearGhost()
-	refreshSession()
-	setStatus(string.format("placed · +%d", value))
-end
 
-function saveCurrent()
-	if not state.selectedHouse then setStatus("scan first") return end
-	if #state.savedHouses >= CONFIG.MAX_SAVES then table.remove(state.savedHouses, 1) end
-	table.insert(state.savedHouses, {
-		name = state.selectedHouse.Name,
-		id = HttpService:GenerateGUID(false),
-		source = state.selectedHouse
-	})
-	refreshSaved()
-	setStatus("saved · " .. #state.savedHouses)
-end
+	progressFrame.Visible = true
+	local total = currentAmount
+	local startCF = state.ghost and (state.ghost.PrimaryPart and state.ghost.PrimaryPart.CFrame or state.ghost:GetPivot()) or CFrame.new(player.Character:GetPivot().Position)
 
-function uploadHouse()
-	if not state.selectedHouse then setStatus("scan first") return end
-	table.insert(state.uploadedHouses, {
-		name = state.selectedHouse.Name,
-		uploader = player.Name,
-		source = state.selectedHouse,
-		id = HttpService:GenerateGUID(false)
-	})
-	refreshUpload()
-	setStatus("uploaded")
-end
+	for i = 1, total do
+		local offset = CFrame.new((i-1) * 18, 0, 0) -- space them out
+		buildOneHouse(i, total, startCF * offset)
+	end
 
-function tpToPlayer(targetPlayer)
-	if not targetPlayer or not targetPlayer.Character then
-		setStatus("player not found")
+	progressFrame.Visible = false
+	state.isBuilding = false
+	setStatus("built " .. total .. " house(s)")
+	-- refresh session tab if needed
+end)
+
+-- Place button now opens quantity
+local function requestPlace()
+	if not state.selectedData then
+		setStatus("scan a house first")
 		return
 	end
-	local root = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
-	if not root then setStatus("no root") return end
-
-	-- Try to find a house near that player
-	local house = findNearestHouse(root.Position)
-	local dest = house and getPrimary(house) and getPrimary(house).CFrame + CONFIG.TP_OFFSET or root.CFrame + CONFIG.TP_OFFSET
-
-	local char = player.Character
-	if char and char:FindFirstChild("HumanoidRootPart") then
-		char.HumanoidRootPart.CFrame = dest
-		setStatus("tped to " .. targetPlayer.Name)
-	end
+	updateAmount(1)
+	quantityFrame.Visible = true
 end
 
-function refundSession()
-	if #state.sessionBuilds == 0 then setStatus("empty") return end
-	local total = 0
+-- Cards
+makeCard(housesContent, "Scan House", "Deep scan full interior", 0, Color3.fromRGB(100, 160, 255), scanHouse)
+makeCard(housesContent, "Preview Ghost", "Transparent full interior", gap, Color3.fromRGB(90, 140, 220), startPreview)
+makeCard(housesContent, "Place House", "Choose quantity + build", gap*2, Color3.fromRGB(70, 160, 110), requestPlace)
+makeCard(housesContent, "TP Into House", "Choose a player", gap*3, Color3.fromRGB(70, 130, 200), function() end) -- keep previous player list if you still have it
+makeCard(housesContent, "Save Current", "Keep full interior", gap*4, Color3.fromRGB(130, 100, 210), function()
+	if not state.selectedData then setStatus("scan first") return end
+	table.insert(state.savedHouses, {name = state.selectedHouse and state.selectedHouse.Name or "House", data = state.selectedData})
+	setStatus("saved")
+end)
+makeCard(housesContent, "Upload House", "Share full interior", gap*5, Color3.fromRGB(200, 130, 60), function()
+	if not state.selectedData then setStatus("scan first") return end
+	table.insert(state.uploadedHouses, {name = state.selectedHouse and state.selectedHouse.Name or "House", data = state.selectedData, uploader = player.Name})
+	setStatus("uploaded")
+end)
+housesContent.CanvasSize = UDim2.new(0, 0, 0, gap*6 + 10)
+
+-- Bottom + Status
+local bottom = Instance.new("Frame")
+bottom.Size = UDim2.new(1, -CONFIG.PADDING*2, 0, 36)
+bottom.Position = UDim2.new(0, CONFIG.PADDING, 1, -56)
+bottom.BackgroundTransparency = 1
+bottom.Parent = main
+
+local refundBtn = Instance.new("TextButton")
+refundBtn.Size = UDim2.new(0.48, -3, 1, 0)
+refundBtn.BackgroundColor3 = Color3.fromRGB(160, 55, 70)
+refundBtn.Text = "Refund"
+refundBtn.TextColor3 = CONFIG.TEXT
+refundBtn.Font = Enum.Font.GothamMedium
+refundBtn.TextSize = 12
+refundBtn.Parent = bottom
+Instance.new("UICorner", refundBtn).CornerRadius = UDim.new(0, 7)
+refundBtn.MouseButton1Click:Connect(function()
 	for _, e in ipairs(state.sessionBuilds) do
 		if e.model and e.model.Parent then e.model:Destroy() end
-		total += e.value
 	end
 	state.sessionBuilds = {}
 	state.totalSessionValue = 0
-	updateValue()
-	refreshSession()
-	setStatus("refunded " .. total)
-end
-
--- Drag + Resize
-local function beginDrag(input)
-	state.isDragging = true
-	state.dragStart = Vector2.new(input.Position.X, input.Position.Y) - Vector2.new(main.AbsolutePosition.X, main.AbsolutePosition.Y)
-end
-local function beginResize(input)
-	state.isResizing = true
-	state.sizeStart = Vector2.new(main.AbsoluteSize.X, main.AbsoluteSize.Y)
-	state.dragStart = Vector2.new(input.Position.X, input.Position.Y)
-end
-
-topBar.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		beginDrag(input)
-	end
-end)
-resizeHandle.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		beginResize(input)
-	end
+	setStatus("refunded")
 end)
 
-UserInputService.InputChanged:Connect(function(input)
-	if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
-	if state.isDragging then
-		local pos = Vector2.new(input.Position.X, input.Position.Y) - state.dragStart
-		main.Position = UDim2.new(0, pos.X, 0, pos.Y)
-	elseif state.isResizing then
-		local delta = Vector2.new(input.Position.X, input.Position.Y) - state.dragStart
-		local newSize = state.sizeStart + delta
-		newSize = Vector2.new(
-			math.clamp(newSize.X, CONFIG.MIN_SIZE.X, CONFIG.MAX_SIZE.X),
-			math.clamp(newSize.Y, CONFIG.MIN_SIZE.Y, CONFIG.MAX_SIZE.Y)
-		)
-		main.Size = UDim2.new(0, newSize.X, 0, newSize.Y)
-	end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		state.isDragging = false
-		state.isResizing = false
-	end
-end)
-
--- Wiring
-refundBtn.MouseButton1Click:Connect(refundSession)
+local clearBtn = Instance.new("TextButton")
+clearBtn.Size = UDim2.new(0.48, -3, 1, 0)
+clearBtn.Position = UDim2.new(0.52, 0, 0, 0)
+clearBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+clearBtn.Text = "Clear"
+clearBtn.TextColor3 = CONFIG.TEXT_DIM
+clearBtn.Font = Enum.Font.GothamMedium
+clearBtn.TextSize = 12
+clearBtn.Parent = bottom
+Instance.new("UICorner", clearBtn).CornerRadius = UDim.new(0, 7)
 clearBtn.MouseButton1Click:Connect(clearGhost)
-closeBtn.MouseButton1Click:Connect(function() main.Visible = false end)
 
--- Extra buttons for Save / Upload on Houses tab
--- (you can also call them from other places)
-makeCard(housesContent, "Save Current", "Keep for personal use", gap*4, Color3.fromRGB(130, 100, 210), saveCurrent)
-makeCard(housesContent, "Upload House", "Share for others", gap*5, Color3.fromRGB(200, 130, 60), uploadHouse)
-housesContent.CanvasSize = UDim2.new(0, 0, 0, gap*6 + 10)
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -CONFIG.PADDING*2, 0, 14)
+statusLabel.Position = UDim2.new(0, CONFIG.PADDING, 1, -18)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "ready"
+statusLabel.TextColor3 = CONFIG.TEXT_DIM
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextSize = 11
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.Parent = main
 
--- Key check
+function setStatus(msg)
+	statusLabel.Text = msg
+end
+
+-- Key
 local function tryKey()
-	local input = keyBox.Text:gsub("%s+", "")
-	if input == CORRECT_KEY then
+	if keyBox.Text:gsub("%s+", "") == CORRECT_KEY then
 		keyFrame:Destroy()
 		main.Visible = true
-		setStatus("ready · scan a house")
-		updateValue()
-		refreshSaved()
-		refreshUpload()
-		refreshSession()
+		setStatus("ready · deep scan + quantity build")
 	else
 		keyStatus.Text = "invalid key"
 		keyBox.Text = ""
 	end
 end
-
 submitBtn.MouseButton1Click:Connect(tryKey)
 keyBox.FocusLost:Connect(function(enter) if enter then tryKey() end end)
 
-UserInputService.InputBegan:Connect(function(input, gpe)
-	if gpe or not main.Visible then return end
-	if input.KeyCode == Enum.KeyCode.G then startPreview()
-	elseif input.KeyCode == Enum.KeyCode.P then placeHouse()
-	elseif input.KeyCode == Enum.KeyCode.R then refundSession()
-	elseif input.KeyCode == Enum.KeyCode.X then clearGhost()
-	elseif input.KeyCode == Enum.KeyCode.H then main.Visible = not main.Visible
-	elseif input.KeyCode == Enum.KeyCode.F then scanHouse()
+-- Drag
+topBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		state.isDragging = true
+		state.dragStart = Vector2.new(input.Position.X, input.Position.Y) - Vector2.new(main.AbsolutePosition.X, main.AbsolutePosition.Y)
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if state.isDragging then
+		local pos = Vector2.new(input.Position.X, input.Position.Y) - state.dragStart
+		main.Position = UDim2.new(0, pos.X, 0, pos.Y)
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		state.isDragging = false
 	end
 end)
 
-print("[Armina] loaded — tabs + player TP ready")
+print("[Armina] Quantity + Progress build system ready")
