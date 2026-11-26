@@ -1,0 +1,675 @@
+-- ArminaHouseCloner.lua
+-- loadstring(game:HttpGet("YOUR_RAW_URL"))()
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+local mouse = player:GetMouse()
+local camera = workspace.CurrentCamera
+
+-- ============================================================
+-- KEYSYSTEM
+-- ============================================================
+local CORRECT_KEY = "292009"   -- only people who already know it can enter
+
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local viewport = camera.ViewportSize
+local isSmallScreen = viewport.X < 700 or viewport.Y < 500 or isMobile
+
+local CONFIG = {
+	GHOST_TRANSPARENCY = 0.62,
+	GHOST_COLOR = Color3.fromRGB(140, 180, 255),
+	PREVIEW_RANGE = 120,
+	MAX_SAVES = 30,
+	TP_OFFSET = Vector3.new(0, 6, 0),
+	ACCENT = Color3.fromRGB(120, 110, 255),
+	BG = Color3.fromRGB(14, 14, 20),
+	CARD = Color3.fromRGB(22, 22, 32),
+	TEXT = Color3.fromRGB(230, 232, 245),
+	TEXT_DIM = Color3.fromRGB(140, 145, 170),
+	MIN_SIZE = isSmallScreen and Vector2.new(260, 380) or Vector2.new(300, 460),
+	MAX_SIZE = isSmallScreen and Vector2.new(360, 560) or Vector2.new(520, 720),
+	DEFAULT_SIZE = isSmallScreen and Vector2.new(300, 480) or Vector2.new(340, 540),
+}
+
+local state = {
+	ghost = nil,
+	ghostConnection = nil,
+	sessionBuilds = {},
+	savedHouses = {},
+	uploadedHouses = {},
+	selectedHouse = nil,
+	isPlacing = false,
+	totalSessionValue = 0,
+	isDragging = false,
+	isResizing = false,
+	dragStart = nil,
+	sizeStart = nil,
+}
+
+-- ============================================================
+-- SCREEN GUI
+-- ============================================================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ArminaCloner"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- ============================================================
+-- KEY UI (key itself is never shown)
+-- ============================================================
+local keyFrame = Instance.new("Frame")
+keyFrame.Size = UDim2.new(0, isSmallScreen and 300 or 340, 0, isSmallScreen and 210 or 230)
+keyFrame.Position = UDim2.new(0.5, isSmallScreen and -150 or -170, 0.5, isSmallScreen and -105 or -115)
+keyFrame.BackgroundColor3 = CONFIG.BG
+keyFrame.BorderSizePixel = 0
+keyFrame.Parent = screenGui
+
+local keyCorner = Instance.new("UICorner")
+keyCorner.CornerRadius = UDim.new(0, 16)
+keyCorner.Parent = keyFrame
+
+local keyStroke = Instance.new("UIStroke")
+keyStroke.Color = Color3.fromRGB(40, 40, 60)
+keyStroke.Thickness = 1
+keyStroke.Parent = keyFrame
+
+local keyLogo = Instance.new("TextLabel")
+keyLogo.Size = UDim2.new(1, 0, 0, 40)
+keyLogo.Position = UDim2.new(0, 0, 0, 18)
+keyLogo.BackgroundTransparency = 1
+keyLogo.Text = "Armina"
+keyLogo.TextColor3 = CONFIG.TEXT
+keyLogo.Font = Enum.Font.GothamBold
+keyLogo.TextSize = 22
+keyLogo.Parent = keyFrame
+
+local keySub = Instance.new("TextLabel")
+keySub.Size = UDim2.new(1, -40, 0, 20)
+keySub.Position = UDim2.new(0, 20, 0, 54)
+keySub.BackgroundTransparency = 1
+keySub.Text = "Enter key to continue"
+keySub.TextColor3 = CONFIG.TEXT_DIM
+keySub.Font = Enum.Font.Gotham
+keySub.TextSize = 13
+keySub.Parent = keyFrame
+
+local keyBoxHolder = Instance.new("Frame")
+keyBoxHolder.Size = UDim2.new(1, -40, 0, 40)
+keyBoxHolder.Position = UDim2.new(0, 20, 0, 90)
+keyBoxHolder.BackgroundColor3 = Color3.fromRGB(28, 28, 40)
+keyBoxHolder.Parent = keyFrame
+local kbCorner = Instance.new("UICorner")
+kbCorner.CornerRadius = UDim.new(0, 10)
+kbCorner.Parent = keyBoxHolder
+
+local keyBox = Instance.new("TextBox")
+keyBox.Size = UDim2.new(1, -20, 1, 0)
+keyBox.Position = UDim2.new(0, 12, 0, 0)
+keyBox.BackgroundTransparency = 1
+keyBox.PlaceholderText = "Key"
+keyBox.PlaceholderColor3 = CONFIG.TEXT_DIM
+keyBox.Text = ""
+keyBox.TextColor3 = CONFIG.TEXT
+keyBox.Font = Enum.Font.Gotham
+keyBox.TextSize = 15
+keyBox.TextXAlignment = Enum.TextXAlignment.Left
+keyBox.ClearTextOnFocus = false
+keyBox.Parent = keyBoxHolder
+
+local keyStatus = Instance.new("TextLabel")
+keyStatus.Size = UDim2.new(1, -40, 0, 18)
+keyStatus.Position = UDim2.new(0, 20, 0, 138)
+keyStatus.BackgroundTransparency = 1
+keyStatus.Text = ""
+keyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
+keyStatus.Font = Enum.Font.Gotham
+keyStatus.TextSize = 12
+keyStatus.Parent = keyFrame
+
+local submitBtn = Instance.new("TextButton")
+submitBtn.Size = UDim2.new(1, -40, 0, 40)
+submitBtn.Position = UDim2.new(0, 20, 0, 165)
+submitBtn.BackgroundColor3 = CONFIG.ACCENT
+submitBtn.Text = "Unlock"
+submitBtn.TextColor3 = Color3.new(1, 1, 1)
+submitBtn.Font = Enum.Font.GothamMedium
+submitBtn.TextSize = 15
+submitBtn.Parent = keyFrame
+local sbCorner = Instance.new("UICorner")
+sbCorner.CornerRadius = UDim.new(0, 10)
+sbCorner.Parent = submitBtn
+
+-- ============================================================
+-- MAIN UI (created hidden)
+-- ============================================================
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, CONFIG.DEFAULT_SIZE.X, 0, CONFIG.DEFAULT_SIZE.Y)
+main.Position = isSmallScreen and UDim2.new(0.5, -CONFIG.DEFAULT_SIZE.X/2, 0.5, -CONFIG.DEFAULT_SIZE.Y/2) or UDim2.new(0, 18, 0.5, -CONFIG.DEFAULT_SIZE.Y/2)
+main.BackgroundColor3 = CONFIG.BG
+main.BorderSizePixel = 0
+main.Visible = false
+main.Active = true
+main.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, isSmallScreen and 14 or 16)
+mainCorner.Parent = main
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(40, 40, 60)
+mainStroke.Thickness = 1
+mainStroke.Parent = main
+
+-- Top bar
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, isSmallScreen and 44 or 48)
+topBar.BackgroundTransparency = 1
+topBar.Parent = main
+
+local logo = Instance.new("TextLabel")
+logo.Size = UDim2.new(0, 110, 1, 0)
+logo.Position = UDim2.new(0, 14, 0, 0)
+logo.BackgroundTransparency = 1
+logo.Text = "Armina"
+logo.TextColor3 = CONFIG.TEXT
+logo.Font = Enum.Font.GothamBold
+logo.TextSize = isSmallScreen and 18 or 20
+logo.TextXAlignment = Enum.TextXAlignment.Left
+logo.Parent = topBar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, isSmallScreen and 34 or 30, 0, isSmallScreen and 34 or 30)
+closeBtn.Position = UDim2.new(1, isSmallScreen and -44 or -42, 0.5, isSmallScreen and -17 or -15)
+closeBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 46)
+closeBtn.Text = "×"
+closeBtn.TextColor3 = CONFIG.TEXT_DIM
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = isSmallScreen and 20 or 18
+closeBtn.Parent = topBar
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 8)
+closeCorner.Parent = closeBtn
+
+-- Tabs
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -28, 0, isSmallScreen and 28 or 30)
+tabBar.Position = UDim2.new(0, 14, 0, isSmallScreen and 44 or 48)
+tabBar.BackgroundTransparency = 1
+tabBar.Parent = main
+
+local tabs = {"Houses", "Saved", "Upload", "Session"}
+local tabButtons = {}
+local function setActiveTab(name)
+	for n, btn in pairs(tabButtons) do
+		btn.TextColor3 = (n == name) and CONFIG.TEXT or CONFIG.TEXT_DIM
+		btn.BackgroundTransparency = (n == name) and 0 or 1
+	end
+end
+for i, name in ipairs(tabs) do
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, isSmallScreen and 64 or 72, 1, 0)
+	btn.Position = UDim2.new(0, (i-1)*(isSmallScreen and 70 or 78), 0, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
+	btn.BackgroundTransparency = name == "Houses" and 0 or 1
+	btn.Text = name
+	btn.TextColor3 = name == "Houses" and CONFIG.TEXT or CONFIG.TEXT_DIM
+	btn.Font = Enum.Font.GothamMedium
+	btn.TextSize = isSmallScreen and 12 or 13
+	btn.Parent = tabBar
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 8)
+	c.Parent = btn
+	tabButtons[name] = btn
+	btn.MouseButton1Click:Connect(function() setActiveTab(name) end)
+end
+
+-- Search
+local searchFrame = Instance.new("Frame")
+searchFrame.Size = UDim2.new(1, -28, 0, isSmallScreen and 32 or 34)
+searchFrame.Position = UDim2.new(0, 14, 0, isSmallScreen and 80 or 88)
+searchFrame.BackgroundColor3 = Color3.fromRGB(28, 28, 40)
+searchFrame.Parent = main
+local searchCorner = Instance.new("UICorner")
+searchCorner.CornerRadius = UDim.new(0, 10)
+searchCorner.Parent = searchFrame
+
+local searchBox = Instance.new("TextBox")
+searchBox.Size = UDim2.new(1, -14, 1, 0)
+searchBox.Position = UDim2.new(0, 10, 0, 0)
+searchBox.BackgroundTransparency = 1
+searchBox.PlaceholderText = "Search houses..."
+searchBox.PlaceholderColor3 = CONFIG.TEXT_DIM
+searchBox.TextColor3 = CONFIG.TEXT
+searchBox.Font = Enum.Font.Gotham
+searchBox.TextSize = isSmallScreen and 13 or 14
+searchBox.TextXAlignment = Enum.TextXAlignment.Left
+searchBox.Parent = searchFrame
+
+-- Content
+local content = Instance.new("ScrollingFrame")
+content.Size = UDim2.new(1, -28, 0, isSmallScreen and 280 or 330)
+content.Position = UDim2.new(0, 14, 0, isSmallScreen and 120 or 132)
+content.BackgroundTransparency = 1
+content.BorderSizePixel = 0
+content.ScrollBarThickness = isSmallScreen and 4 or 3
+content.ScrollBarImageColor3 = CONFIG.ACCENT
+content.CanvasSize = UDim2.new(0, 0, 0, 420)
+content.Parent = main
+
+local function makeCard(title, subtitle, y, accent)
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, isSmallScreen and 52 or 56)
+	card.Position = UDim2.new(0, 0, 0, y)
+	card.BackgroundColor3 = CONFIG.CARD
+	card.Parent = content
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 12)
+	c.Parent = card
+	local s = Instance.new("UIStroke")
+	s.Color = Color3.fromRGB(35, 35, 55)
+	s.Thickness = 1
+	s.Parent = card
+
+	local titleL = Instance.new("TextLabel")
+	titleL.Size = UDim2.new(1, -50, 0, 18)
+	titleL.Position = UDim2.new(0, 12, 0, 7)
+	titleL.BackgroundTransparency = 1
+	titleL.Text = title
+	titleL.TextColor3 = CONFIG.TEXT
+	titleL.Font = Enum.Font.GothamMedium
+	titleL.TextSize = isSmallScreen and 13 or 14
+	titleL.TextXAlignment = Enum.TextXAlignment.Left
+	titleL.Parent = card
+
+	local subL = Instance.new("TextLabel")
+	subL.Size = UDim2.new(1, -50, 0, 15)
+	subL.Position = UDim2.new(0, 12, 0, 27)
+	subL.BackgroundTransparency = 1
+	subL.Text = subtitle
+	subL.TextColor3 = CONFIG.TEXT_DIM
+	subL.Font = Enum.Font.Gotham
+	subL.TextSize = isSmallScreen and 11 or 12
+	subL.TextXAlignment = Enum.TextXAlignment.Left
+	subL.Parent = card
+
+	local arrow = Instance.new("TextButton")
+	arrow.Size = UDim2.new(0, isSmallScreen and 34 or 30, 0, isSmallScreen and 34 or 30)
+	arrow.Position = UDim2.new(1, isSmallScreen and -42 or -40, 0.5, isSmallScreen and -17 or -15)
+	arrow.BackgroundColor3 = accent or CONFIG.ACCENT
+	arrow.Text = "→"
+	arrow.TextColor3 = Color3.new(1, 1, 1)
+	arrow.Font = Enum.Font.GothamBold
+	arrow.TextSize = isSmallScreen and 16 or 15
+	arrow.Parent = card
+	local ac = Instance.new("UICorner")
+	ac.CornerRadius = UDim.new(0, 8)
+	ac.Parent = arrow
+	return card, arrow
+end
+
+local cardH = isSmallScreen and 60 or 66
+local _, scanBtn     = makeCard("Scan House", "Lock house under crosshair", 0, Color3.fromRGB(100, 160, 255))
+local _, previewBtn  = makeCard("Preview Ghost", "Transparent free placement", cardH, Color3.fromRGB(90, 140, 220))
+local _, placeBtn    = makeCard("Place House", "Drop free copy", cardH*2, Color3.fromRGB(70, 160, 110))
+local _, saveBtn     = makeCard("Save Current", "Keep for personal use", cardH*3, Color3.fromRGB(130, 100, 210))
+local _, uploadBtn   = makeCard("Upload House", "Share for others", cardH*4, Color3.fromRGB(200, 130, 60))
+local _, tpBtn       = makeCard("TP Into House", "Teleport to random", cardH*5, Color3.fromRGB(70, 130, 200))
+
+-- Bottom
+local bottom = Instance.new("Frame")
+bottom.Size = UDim2.new(1, -28, 0, isSmallScreen and 42 or 44)
+bottom.Position = UDim2.new(0, 14, 1, isSmallScreen and -66 or -70)
+bottom.BackgroundTransparency = 1
+bottom.Parent = main
+
+local refundBtn = Instance.new("TextButton")
+refundBtn.Size = UDim2.new(0.48, -4, 1, 0)
+refundBtn.BackgroundColor3 = Color3.fromRGB(160, 55, 70)
+refundBtn.Text = "Refund"
+refundBtn.TextColor3 = CONFIG.TEXT
+refundBtn.Font = Enum.Font.GothamMedium
+refundBtn.TextSize = isSmallScreen and 12 or 13
+refundBtn.Parent = bottom
+local rc = Instance.new("UICorner")
+rc.CornerRadius = UDim.new(0, 10)
+rc.Parent = refundBtn
+
+local clearBtn = Instance.new("TextButton")
+clearBtn.Size = UDim2.new(0.48, -4, 1, 0)
+clearBtn.Position = UDim2.new(0.52, 0, 0, 0)
+clearBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+clearBtn.Text = "Clear"
+clearBtn.TextColor3 = CONFIG.TEXT_DIM
+clearBtn.Font = Enum.Font.GothamMedium
+clearBtn.TextSize = isSmallScreen and 12 or 13
+clearBtn.Parent = bottom
+local cc = Instance.new("UICorner")
+cc.CornerRadius = UDim.new(0, 10)
+cc.Parent = clearBtn
+
+-- Status
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -28, 0, 15)
+statusLabel.Position = UDim2.new(0, 14, 1, isSmallScreen and -20 or -22)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "ready · scan a house"
+statusLabel.TextColor3 = CONFIG.TEXT_DIM
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextSize = isSmallScreen and 11 or 12
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.Parent = main
+
+local valueLabel = Instance.new("TextLabel")
+valueLabel.Size = UDim2.new(0, 90, 0, 15)
+valueLabel.Position = UDim2.new(1, -104, 1, isSmallScreen and -20 or -22)
+valueLabel.BackgroundTransparency = 1
+valueLabel.Text = "0 bucks"
+valueLabel.TextColor3 = Color3.fromRGB(130, 200, 150)
+valueLabel.Font = Enum.Font.GothamMedium
+valueLabel.TextSize = isSmallScreen and 11 or 12
+valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+valueLabel.Parent = main
+
+-- Resize handle
+local resizeHandle = Instance.new("Frame")
+resizeHandle.Size = UDim2.new(0, 18, 0, 18)
+resizeHandle.Position = UDim2.new(1, -18, 1, -18)
+resizeHandle.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+resizeHandle.Visible = not isMobile
+resizeHandle.Parent = main
+local rhCorner = Instance.new("UICorner")
+rhCorner.CornerRadius = UDim.new(0, 6)
+rhCorner.Parent = resizeHandle
+local resizeIcon = Instance.new("TextLabel")
+resizeIcon.Size = UDim2.new(1, 0, 1, 0)
+resizeIcon.BackgroundTransparency = 1
+resizeIcon.Text = "⇲"
+resizeIcon.TextColor3 = CONFIG.TEXT_DIM
+resizeIcon.Font = Enum.Font.GothamBold
+resizeIcon.TextSize = 12
+resizeIcon.Parent = resizeHandle
+
+-- ============================================================
+-- CORE FUNCTIONS
+-- ============================================================
+local function setStatus(msg) statusLabel.Text = msg end
+local function updateValue() valueLabel.Text = string.format("%d bucks", state.totalSessionValue) end
+
+local function deepClone(model)
+	local clone = model:Clone()
+	for _, d in ipairs(clone:GetDescendants()) do
+		if d:IsA("BasePart") then d.Anchored = true d.CanCollide = true end
+	end
+	return clone
+end
+
+local function makeGhost(model)
+	local ghost = deepClone(model)
+	ghost.Name = "ArminaGhost"
+	for _, d in ipairs(ghost:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Transparency = CONFIG.GHOST_TRANSPARENCY
+			d.Color = CONFIG.GHOST_COLOR
+			d.Material = Enum.Material.ForceField
+			d.CanCollide = false
+			d.Anchored = true
+			d.CastShadow = false
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			d.Transparency = CONFIG.GHOST_TRANSPARENCY
+		elseif d:IsA("Light") or d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("BaseScript") or d:IsA("ModuleScript") then
+			d:Destroy()
+		end
+	end
+	return ghost
+end
+
+local function getPrimary(model)
+	if model.PrimaryPart then return model.PrimaryPart end
+	local p = model:FindFirstChildWhichIsA("BasePart", true)
+	if p then model.PrimaryPart = p end
+	return p
+end
+
+local function positionModel(model, cf)
+	local p = getPrimary(model)
+	if p then model:SetPrimaryPartCFrame(cf) else model:PivotTo(cf) end
+end
+
+local function findHouseUnderMouse()
+	local unitRay = camera:ScreenPointToRay(mouse.X, mouse.Y)
+	local ray = Ray.new(unitRay.Origin, unitRay.Direction * CONFIG.PREVIEW_RANGE)
+	local hit = workspace:FindPartOnRayWithIgnoreList(ray, {player.Character})
+	if not hit then return nil end
+	local model = hit:FindFirstAncestorOfClass("Model")
+	if model and (model.Name:lower():find("house") or model.Name:lower():find("home") or model:GetAttribute("IsHouse") or #model:GetDescendants() > 20) then
+		return model
+	end
+	return nil
+end
+
+local function findNearestHouse(origin)
+	local best, bestDist = nil, CONFIG.PREVIEW_RANGE
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("Model") and (obj.Name:lower():find("house") or obj.Name:lower():find("home") or obj:GetAttribute("IsHouse")) then
+			local p = getPrimary(obj)
+			if p then
+				local dist = (p.Position - origin).Magnitude
+				if dist < bestDist then bestDist = dist best = obj end
+			end
+		end
+	end
+	return best
+end
+
+local function flashHighlight(model)
+	if not model then return end
+	local highlight = Instance.new("Highlight")
+	highlight.Adornee = model
+	highlight.FillColor = CONFIG.ACCENT
+	highlight.OutlineColor = Color3.fromRGB(180, 170, 255)
+	highlight.FillTransparency = 0.7
+	highlight.OutlineTransparency = 0.2
+	highlight.Parent = model
+	task.delay(1.4, function() if highlight then highlight:Destroy() end end)
+end
+
+local function clearGhost()
+	if state.ghost then state.ghost:Destroy() state.ghost = nil end
+	if state.ghostConnection then state.ghostConnection:Disconnect() state.ghostConnection = nil end
+	state.isPlacing = false
+	setStatus("ghost cleared")
+end
+
+local function scanHouse()
+	local house = findHouseUnderMouse() or findNearestHouse(player.Character and player.Character:GetPivot().Position or Vector3.zero)
+	if not house then setStatus("no house found") return end
+	state.selectedHouse = house
+	flashHighlight(house)
+	setStatus("scanned · " .. house.Name)
+end
+
+local function startPreview()
+	if not state.selectedHouse then setStatus("scan a house first") return end
+	clearGhost()
+	state.ghost = makeGhost(state.selectedHouse)
+	state.ghost.Parent = workspace
+	state.isPlacing = true
+	state.ghostConnection = RunService.RenderStepped:Connect(function()
+		if not state.ghost or not state.ghost.Parent then return end
+		local hit = mouse.Hit
+		if hit then
+			local ray = Ray.new(hit.Position + Vector3.new(0, 60, 0), Vector3.new(0, -120, 0))
+			local gHit, gPos = workspace:FindPartOnRayWithIgnoreList(ray, {state.ghost, player.Character})
+			local look = camera.CFrame.LookVector
+			local yaw = math.atan2(look.X, look.Z) + math.pi
+			positionModel(state.ghost, CFrame.new(gHit and gPos or hit.Position) * CFrame.Angles(0, yaw, 0))
+		end
+	end)
+	setStatus("ghost live")
+end
+
+local function placeHouse()
+	if not state.ghost or not state.selectedHouse then setStatus("preview first") return end
+	local placed = deepClone(state.selectedHouse)
+	local p = getPrimary(state.ghost)
+	if p then positionModel(placed, p.CFrame) end
+	placed.Parent = workspace
+	placed.Name = "Armina_" .. HttpService:GenerateGUID(false):sub(1, 6)
+	local value = math.random(80, 450)
+	table.insert(state.sessionBuilds, {model = placed, value = value})
+	state.totalSessionValue += value
+	updateValue()
+	clearGhost()
+	setStatus(string.format("placed · +%d", value))
+end
+
+local function saveCurrent()
+	if not state.selectedHouse then setStatus("scan first") return end
+	if #state.savedHouses >= CONFIG.MAX_SAVES then table.remove(state.savedHouses, 1) end
+	table.insert(state.savedHouses, {name = state.selectedHouse.Name, id = HttpService:GenerateGUID(false), source = state.selectedHouse})
+	setStatus(string.format("saved · %d", #state.savedHouses))
+end
+
+local function uploadHouse()
+	if not state.selectedHouse then setStatus("scan first") return end
+	table.insert(state.uploadedHouses, {name = state.selectedHouse.Name, uploader = player.Name, source = state.selectedHouse, id = HttpService:GenerateGUID(false)})
+	setStatus("uploaded · public")
+end
+
+local function tpRandom()
+	local pool = {}
+	for _, e in ipairs(state.uploadedHouses) do if e.source and e.source.Parent then table.insert(pool, e.source) end end
+	for _, obj in ipairs(workspace:GetChildren()) do
+		if obj:IsA("Model") and (obj.Name:lower():find("house") or obj.Name:lower():find("home") or obj:GetAttribute("IsHouse")) then
+			table.insert(pool, obj)
+		end
+	end
+	if #pool == 0 then setStatus("no targets") return end
+	local target = pool[math.random(1, #pool)]
+	local p = getPrimary(target)
+	if not p then return end
+	local char = player.Character
+	if char and char:FindFirstChild("HumanoidRootPart") then
+		char.HumanoidRootPart.CFrame = p.CFrame + CONFIG.TP_OFFSET
+		setStatus("tped · " .. target.Name)
+	end
+end
+
+local function refundSession()
+	if #state.sessionBuilds == 0 then setStatus("empty") return end
+	local total = 0
+	for _, e in ipairs(state.sessionBuilds) do
+		if e.model and e.model.Parent then e.model:Destroy() end
+		total += e.value
+	end
+	state.sessionBuilds = {}
+	state.totalSessionValue = 0
+	updateValue()
+	setStatus(string.format("refunded %d", total))
+end
+
+-- ============================================================
+-- DRAG / RESIZE
+-- ============================================================
+local function beginDrag(input)
+	state.isDragging = true
+	state.dragStart = Vector2.new(input.Position.X, input.Position.Y) - Vector2.new(main.AbsolutePosition.X, main.AbsolutePosition.Y)
+end
+local function beginResize(input)
+	state.isResizing = true
+	state.sizeStart = Vector2.new(main.AbsoluteSize.X, main.AbsoluteSize.Y)
+	state.dragStart = Vector2.new(input.Position.X, input.Position.Y)
+end
+
+topBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		beginDrag(input)
+	end
+end)
+resizeHandle.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		beginResize(input)
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+	if state.isDragging then
+		local pos = Vector2.new(input.Position.X, input.Position.Y) - state.dragStart
+		main.Position = UDim2.new(0, pos.X, 0, pos.Y)
+	elseif state.isResizing then
+		local delta = Vector2.new(input.Position.X, input.Position.Y) - state.dragStart
+		local newSize = state.sizeStart + delta
+		newSize = Vector2.new(
+			math.clamp(newSize.X, CONFIG.MIN_SIZE.X, CONFIG.MAX_SIZE.X),
+			math.clamp(newSize.Y, CONFIG.MIN_SIZE.Y, CONFIG.MAX_SIZE.Y)
+		)
+		main.Size = UDim2.new(0, newSize.X, 0, newSize.Y)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		state.isDragging = false
+		state.isResizing = false
+	end
+end)
+
+-- ============================================================
+-- WIRING
+-- ============================================================
+scanBtn.MouseButton1Click:Connect(scanHouse)
+previewBtn.MouseButton1Click:Connect(startPreview)
+placeBtn.MouseButton1Click:Connect(placeHouse)
+saveBtn.MouseButton1Click:Connect(saveCurrent)
+uploadBtn.MouseButton1Click:Connect(uploadHouse)
+tpBtn.MouseButton1Click:Connect(tpRandom)
+refundBtn.MouseButton1Click:Connect(refundSession)
+clearBtn.MouseButton1Click:Connect(clearGhost)
+closeBtn.MouseButton1Click:Connect(function() main.Visible = false end)
+
+UserInputService.InputBegan:Connect(function(input, gpe)
+	if gpe or not main.Visible then return end
+	if input.KeyCode == Enum.KeyCode.G then startPreview()
+	elseif input.KeyCode == Enum.KeyCode.P then placeHouse()
+	elseif input.KeyCode == Enum.KeyCode.R then refundSession()
+	elseif input.KeyCode == Enum.KeyCode.T then tpRandom()
+	elseif input.KeyCode == Enum.KeyCode.X then clearGhost()
+	elseif input.KeyCode == Enum.KeyCode.H then main.Visible = not main.Visible
+	elseif input.KeyCode == Enum.KeyCode.F then scanHouse()
+	end
+end)
+
+-- ============================================================
+-- KEY CHECK
+-- ============================================================
+local function tryKey()
+	local input = keyBox.Text:gsub("%s+", "")
+	if input == CORRECT_KEY then
+		keyStatus.Text = ""
+		keyStatus.TextColor3 = Color3.fromRGB(100, 220, 140)
+		keyFrame:Destroy()
+		main.Visible = true
+		setStatus("ready · scan a house")
+		updateValue()
+	else
+		keyStatus.Text = "invalid key"
+		keyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
+		keyBox.Text = ""
+	end
+end
+
+submitBtn.MouseButton1Click:Connect(tryKey)
+keyBox.FocusLost:Connect(function(enter)
+	if enter then tryKey() end
+end)
+
+print("[Armina] keysystem active")
